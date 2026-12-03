@@ -175,20 +175,15 @@ done
 
 
 CMD="$SCRIPT_DIR/get_ENA_xml_files.py -f $OXML -o $tolid"
-if [ -z "$ACCESSION" ]; then
-    if [ -z "$PROJECT" ]; then
-        # >&2 echo "Running command: $SCRIPT_DIR/get_ENA_xml_files.py -f $OXML -o $tolid";
-        # $SCRIPT_DIR/get_ENA_xml_files.py -f $OXML -o $tolid    
-        CMD=$CMD 
-    else
-        CMD="$CMD -p $PROJECT"
-        # >&2 echo "Running command: $SCRIPT_DIR/get_ENA_xml_files.py -f $OXML -o $tolid -p $PROJECT";
-        # $SCRIPT_DIR/get_ENA_xml_files.py -f $OXML -o $tolid -p $PROJECT
+if [ -n "$PROJECT" ]; then
+    CMD="$CMD -p $PROJECT"
+fi
+if [ -n "$ACCESSION" ]; then
+    # Data project already registered: only experiments and runs are needed (unless -x says otherwise)
+    CMD="$CMD -a $ACCESSION"
+    if [ -z "$XML" ]; then
+        XML="experiment runs"
     fi
-else
-    CMD=$CMD -x experiment runs
-#     >&2 echo "Running command: $SCRIPT_DIR/get_ENA_xml_files.py -f $OXML -o $tolid -a $ACCESSION -x experiment runs";
-#     $SCRIPT_DIR/get_ENA_xml_files.py -f $OXML -o $tolid -a $ACCESSION -x experiment runs  
 fi
 
 if [ -z "$STUDY_SUB" ]; then
