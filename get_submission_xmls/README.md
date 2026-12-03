@@ -2,10 +2,12 @@
 
 The scripts get_ENA_xml_files.py and get_umbrella_xml.py work with python3, the only additional requirements are the modules JINJA2 and pandas. 
 
+The script submit_metadata.sh needs **bash 4 or newer** (it uses associative arrays). macOS ships bash 3.2 as `/bin/bash`; install a newer one (e.g. `brew install bash`) and make sure it comes first on your PATH, or run the script with it explicitly (e.g. `/opt/homebrew/bin/bash submit_metadata.sh ...`).
+
 The script ***submit_metadata.sh*** takes the metadata tabular file and parses it in order to: 
 
 1. Create any necessary virtual samples (if you run the script with the "-m submit" option, it will take care of the submission of the virtual sample to BioSamples).
-2. Update the input metadata tabular file to refer to the virtual samples that were just created (when necessary) and to add the "Library construction protocol" to the HiC lines (default is OmniC, please change it with -l option if necessary).
+2. Update the input metadata tabular file to refer to the virtual samples that were just created (when necessary) and to add the "Library construction protocol" to the HiC lines (default is Omni-C, please change it with -l option if necessary). The protocol is written to the `lib_attr` column as `LIBRARY_CONSTRUCTION_PROTOCOL: <protocol>`, so it ends up in the experiment's `LIBRARY_DESCRIPTOR`. The input table must therefore have a `lib_attr` column; leave it as `-` for HiC lines, since the script overwrites it.
 3. Run the get_ENA_xml_files.py script to produce the xml files. 
 
 It takes as input a config file in yaml format with your ENA Webin credentials (see templates/config.yaml).
