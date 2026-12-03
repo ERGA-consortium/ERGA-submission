@@ -32,15 +32,15 @@
 #   # Test server first (default): nothing is kept. Uses the CNAG account.
 #   ena_submit.sh nxParLilf1.study.xml
 #
-#   # Same, with the CBP account
-#   ena_submit.sh -p CBP nxParLilf1.study.xml
+#   # Real submission, kept private for 2 months (default, as in ENA)
+#   ena_submit.sh --prod nxParLilf1.study.xml
 #
-#   # Real submission, released immediately (default)
-#   ena_submit.sh -p CBP --prod nxParLilf1.study.xml
+#   # Real submission, released immediately
+#   ena_submit.sh --prod --release nxParLilf1.study.xml
 #
 #   # Real submission, kept private for 6 months / until a date
-#   ena_submit.sh -p CBP --prod --hold-for 6m nxParLilf1.study.xml
-#   ena_submit.sh -p CBP --prod --hold 2027-06-30 nxParLilf1.exp.xml nxParLilf1.runs.xml
+#   ena_submit.sh --prod --hold-for 6m nxParLilf1.study.xml
+#   ena_submit.sh --prod --hold 2027-06-30 nxParLilf1.exp.xml nxParLilf1.runs.xml
 #
 #   # Umbrella projects (the CBP and ERGA accounts): create a new umbrella, or
 #   # add children to an existing one with --modify
@@ -48,7 +48,7 @@
 #   ena_submit.sh -p ERGA --prod --modify umbrella.xml
 #
 #   # See exactly what would be sent, without sending
-#   ena_submit.sh -p CBP --prod --hold-for 1y --dry-run nxParLilf1.study.xml
+#   ena_submit.sh --prod --hold-for 1y --dry-run nxParLilf1.study.xml
 #
 # Run './ena_submit.sh -h' for all options.
 
@@ -57,6 +57,7 @@ set -euo pipefail
 PROG=$(basename "$0")
 ENA_CRED_DIR="${ENA_CRED_DIR:-$HOME/.ena}"
 DEFAULT_PROFILE="${ENA_PROFILE:-CNAG}"
+DEFAULT_HOLD="2m"   # hold period for ADD when no --release/--hold/--hold-for
 TEST_URL="https://wwwdev.ebi.ac.uk/ena/submit/drop-box/submit/"
 PROD_URL="https://www.ebi.ac.uk/ena/submit/drop-box/submit/"
 
@@ -83,7 +84,7 @@ Action (default: ADD):
       --validate           Ask ENA to validate only (VALIDATE); nothing is
                            submitted, even with --prod.
 
-Release (default for ADD: release immediately):
+Release (default for ADD: keep private for 2 months, like ENA's default):
       --release            Release immediately (RELEASE).
       --hold YYYY-MM-DD    Keep private until this date (HOLD).
       --hold-for PERIOD    Keep private for a period from today, e.g. 3m,
@@ -249,7 +250,9 @@ if [ -n "$submission_file" ]; then
     sub_xml=$submission_file
     sub_desc="your own ($submission_file)"
 else
-    if [ -z "$release_mode" ] && [ "$action" = ADD ]; then release_mode=release; fi
+    if [ -z "$release_mode" ] && [ "$action" = ADD ]; then
+        release_mode=hold; hold_date=$(period_to_date "$DEFAULT_HOLD")
+    fi
     [ "$action" != VALIDATE ] || release_mode=""
     sub_xml="$outdir/submission.$stamp.xml"
     {
