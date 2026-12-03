@@ -29,7 +29,9 @@ If you plan to submit your data using these scripts, you would need to complete 
 5. Run the get_umbrella_xml_ENA.py script found in this repository
 6. Submit the umbrella with ena_submit.sh, using the account that owns it (e.g. `-p CBP` or `-p ERGA`):
    - New umbrella: ``get_submission_xmls/ena_submit.sh -p CBP --prod --release umbrella.xml`` (without `--release` it is held private for 2 months).
-   - Add children to an existing umbrella: ``get_submission_xmls/ena_submit.sh -p ERGA --prod --child PRJEB12345 umbrella_template.xml``. The template is the umbrella XML with the same alias, title and description as when the umbrella was registered (get_umbrella_xml_ENA.py puts the date in the alias, so keep the alias the umbrella was created with). Its RELATED_PROJECTS block is replaced by the children given with `--child`, and the XML is submitted with MODIFY. Only the new children are needed, not the ones already in the umbrella. Several can be added at once: `--child PRJEB1,PRJEB2` or `--child PRJEB1 --child PRJEB2`.
+   - Add children to an existing umbrella: give an umbrella XML with the alias the umbrella was registered with (get_umbrella_xml_ENA.py puts the date in the alias, so keep the original one), listing only the new children; existing children don't need to be repeated. Either send it as it is with ``get_submission_xmls/ena_submit.sh -p ERGA --prod --modify umbrella_update.xml``, or let `--child` fill in the children: ``get_submission_xmls/ena_submit.sh -p ERGA --prod --child PRJEB12345 umbrella.xml`` replaces the children in the XML (or adds them if it has none) and submits with MODIFY. Several can be added at once: `--child PRJEB1,PRJEB2` or `--child PRJEB1 --child PRJEB2`.
+
+   Before sending, ena_submit.sh checks that every XML is well-formed, and that an umbrella XML has one project with an alias or accession, a title, and child accessions that look like PRJEB12345 (so leftover placeholders are caught).
 
 **USAGE**
 
