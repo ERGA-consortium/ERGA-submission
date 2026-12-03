@@ -19,9 +19,17 @@ If you plan to submit your data using these scripts, you would need to complete 
 1. Get a tabular file with the metadata of your runs (see examples/ directory to get an idea of how to make your runs table).
 2. Transfer all the reads to your account space in the ENA (see ``https://ena-docs.readthedocs.io/en/latest/submit/fileprep/upload.html`` for more info)
 3. Run the submit_metadata.sh script found in this repository
-4. Submit the obtained xml files (eg using curl: ``curl -u Webin-XXXX:psswd -F "SUBMISSION=@submission.xml" -F "PROJECT=@study.xml" -F "EXPERIMENT=@exp.xml" -F "RUN=@runs.xml" https://www.ebi.ac.uk/ena/submit/drop-box/submit/``)
+4. Submit the obtained xml files with the ena_submit.sh script found in this repository. It detects the type of each xml file, writes the submission.xml for you and saves the ENA receipt. It uses the ENA test server unless you add `--prod`, so try it there first:
+   - ``get_submission_xmls/ena_submit.sh tolid.study.xml tolid.exp.xml tolid.runs.xml`` (test server, nothing is kept)
+   - ``get_submission_xmls/ena_submit.sh --prod tolid.study.xml tolid.exp.xml tolid.runs.xml`` (real submission)
+
+   By default the data is kept private for 2 months, as in ENA. Use `--release` to release it immediately, or `--hold YYYY-MM-DD` / `--hold-for 6m` (or `1y`, `90d`, etc.; at most 2 years) for another date. The receipt lists the new accessions, including the data and assembly project accessions needed for the umbrella in step 5.
+
+   Credentials: put each Webin account's username and password in a file in `~/.ena`, in the same format as templates/config.yaml (e.g. `~/.ena/CNAG.yaml`, `chmod 600`). Choose the account with `-p NAME` (default CNAG) or `-p path/to/config.yaml`; the same file can be given to submit_metadata.sh with `-c`. Run `ena_submit.sh -h` for all options.
 5. Run the get_umbrella_xml_ENA.py script found in this repository
-6. Submit the obtained xml file (eg using curl: ``curl -u Webin-XXXX:psswd -F "SUBMISSION=@submission.xml" -F "PROJECT=@umbrella.xml"  https://www.ebi.ac.uk/ena/submit/drop-box/submit/``)
+6. Submit the obtained umbrella.xml with ena_submit.sh, using the account that owns the umbrella (e.g. `-p CBP` or `-p ERGA`):
+   - ``get_submission_xmls/ena_submit.sh -p CBP --prod umbrella.xml`` creates a new umbrella (add `--release` to make it public right away instead of holding it for 2 months)
+   - ``get_submission_xmls/ena_submit.sh -p ERGA --prod --modify umbrella.xml`` adds children to an existing umbrella. For this, the umbrella.xml must identify the existing umbrella: get_umbrella_xml_ENA.py puts the date in the alias, so set the alias to the one the umbrella was created with, or add `accession="PRJEB..."` to its `<PROJECT>` element. List all the children (the existing ones and the new ones) with `-a`, since MODIFY replaces the umbrella record as a whole
 
 **USAGE**
 
