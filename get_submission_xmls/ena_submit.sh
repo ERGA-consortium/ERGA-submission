@@ -42,10 +42,15 @@
 #   ena_submit.sh --prod --hold-for 6m nxParLilf1.study.xml
 #   ena_submit.sh --prod --hold 2027-06-30 nxParLilf1.exp.xml nxParLilf1.runs.xml
 #
-#   # Umbrella projects (the CBP and ERGA accounts): create a new umbrella, or
-#   # add children to an existing one with --modify
-#   ena_submit.sh -p CBP --prod umbrella.xml
-#   ena_submit.sh -p ERGA --prod --modify umbrella.xml
+#   # Umbrella projects (the CBP and ERGA accounts): create a new umbrella
+#   ena_submit.sh -p CBP --prod --release umbrella.xml
+#
+#   # Add children to an existing umbrella. The template is the umbrella XML
+#   # with the same alias (and title/description) as when it was registered;
+#   # its RELATED_PROJECTS block is replaced by the children you give, and it
+#   # is sent with MODIFY. Only the new children are needed.
+#   ena_submit.sh -p ERGA --prod --child PRJEB96378 umbrella_template.xml
+#   ena_submit.sh -p CBP --prod --child PRJEB111111,PRJEB222222 umbrella_template.xml
 #
 #   # See exactly what would be sent, without sending
 #   ena_submit.sh --prod --hold-for 1y --dry-run nxParLilf1.study.xml
@@ -92,13 +97,22 @@ Release (default for ADD: keep private for 2 months, like ENA's default):
                            ENA allows at most 2 years.
   With --modify, no release or hold action is added unless you ask for one.
 
+Umbrella children:
+  -c, --child ACC[,ACC...] Add these child projects to an existing umbrella.
+                           Give one umbrella XML as a template (same alias,
+                           title and description as the registered umbrella);
+                           its RELATED_PROJECTS block is replaced by these
+                           children and it is submitted with MODIFY. Repeat
+                           the option or separate accessions with commas.
+                           Only the new children are needed.
+
 Other:
   -s, --submission FILE    Use this submission.xml instead of writing one
                            (the release options are then not allowed).
   -o, --outdir DIR         Where to save the submission.xml and the receipt
                            (default: current directory).
-  -n, --dry-run            Show the submission.xml and the curl command, but
-                           do not send anything.
+  -n, --dry-run            Show the XML that would be sent and the curl
+                           command, but do not send anything.
   -h, --help               Show this help.
 
 Exit status is 0 only if ENA answers success="true".
@@ -185,7 +199,7 @@ xml_type() {
 # ---- options ----------------------------------------------------------------
 profile=$DEFAULT_PROFILE; url=$TEST_URL; server=TEST; action=ADD
 release_mode=""; hold_date=""; submission_file=""; outdir="."; dry_run=0
-xml_files=()
+xml_files=(); children=()
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -203,6 +217,9 @@ while [ $# -gt 0 ]; do
         --hold-for)      [ $# -ge 2 ] || die "$1 needs a period"
                          [ -z "$release_mode" ] || die "choose one of --release, --hold, --hold-for"
                          release_mode=hold; hold_date=$(period_to_date "$2"); shift 2 ;;
+        -c|--child)      [ $# -ge 2 ] || die "$1 needs an accession"
+                         for acc in $(printf '%s' "$2" | tr ',;' '  '); do children+=("$acc"); done
+                         shift 2 ;;
         -s|--submission) [ $# -ge 2 ] || die "$1 needs a file"; submission_file=$2; shift 2 ;;
         -o|--outdir)     [ $# -ge 2 ] || die "$1 needs a directory"; outdir=$2; shift 2 ;;
         -n|--dry-run)    dry_run=1; shift ;;
@@ -241,6 +258,50 @@ done
 
 mkdir -p "$outdir"
 stamp=$(date +%Y%m%d_%H%M%S)
+
+# Umbrella children: build the umbrella XML from the template
+umbrella_xml=""
+if [ ${#children[@]} -gt 0 ]; then
+    [ ${#form[@]} -eq 2 ] && [ "$types" = " PROJECT " ] || die "--child needs exactly one umbrella XML (PROJECT) as template, and no other files"
+    [ -z "$release_mode" ] || die "--release/--hold/--hold-for cannot be used with --child"
+    [ -z "$submission_file" ] || die "--child cannot be combined with your own submission.xml"
+    [ "$action" = VALIDATE ] || action=MODIFY
+    template=${form[1]#PROJECT=@}
+    grep -q '<UMBRELLA_PROJECT' "$template" || die "$template is not an umbrella project (no <UMBRELLA_PROJECT>)"
+    [ "$(grep -o '<PROJECT[ >]' "$template" | wc -l | tr -d ' ')" = 1 ] || die "$template must contain exactly one <PROJECT>"
+    block="        <RELATED_PROJECTS>\n"
+    for acc in "${children[@]}"; do
+        [[ $acc =~ ^PRJ[EDN][A-Z][0-9]+$ ]] || die "'$acc' does not look like a project accession (e.g. PRJEB12345)"
+        block="$block            <RELATED_PROJECT>\n                <CHILD_PROJECT accession=\"$acc\"/>\n            </RELATED_PROJECT>\n"
+    done
+    block="$block        </RELATED_PROJECTS>\n"
+    name=${children[0]}
+    [ ${#children[@]} -eq 1 ] || name="${name}_and_$(( ${#children[@]} - 1 ))_more"
+    umbrella_xml="$outdir/umbrella.add_$name.$stamp.xml"
+    # Replace the RELATED_PROJECTS block, or insert one where the schema puts
+    # it (before PROJECT_LINKS / PROJECT_ATTRIBUTES / </PROJECT>)
+    # Text sharing a line with the old block's tags is kept.
+    awk -v block="$block" '
+        function keep(t) { if (t ~ /[^[:space:]]/) print t }
+        !skip && /<RELATED_PROJECTS[ >]/ {
+            i = index($0, "<RELATED_PROJECTS")
+            keep(substr($0, 1, i - 1))
+            if (!done) { printf "%s", block; done = 1 }
+            rest = substr($0, i)
+            j = index(rest, "</RELATED_PROJECTS>")
+            if (j) keep(substr(rest, j + length("</RELATED_PROJECTS>")))
+            else skip = 1
+            next
+        }
+        skip {
+            j = index($0, "</RELATED_PROJECTS>")
+            if (j) { keep(substr($0, j + length("</RELATED_PROJECTS>"))); skip = 0 }
+            next
+        }
+        !done && (/<PROJECT_LINKS[ >]/ || /<PROJECT_ATTRIBUTES[ >]/ || /<\/PROJECT>/) { printf "%s", block; done = 1 }
+        { print }' "$template" > "$umbrella_xml"
+    form=(-F "PROJECT=@$umbrella_xml")
+fi
 
 # submission.xml
 if [ -n "$submission_file" ]; then
@@ -291,6 +352,10 @@ if [ "$dry_run" = 1 ]; then
     echo
     echo "--- $sub_xml"
     cat "$sub_xml"
+    if [ -n "$umbrella_xml" ]; then
+        echo "--- $umbrella_xml"
+        cat "$umbrella_xml"
+    fi
     echo "---"
     printf 'curl -sS -K - -F "SUBMISSION=@%s"' "$sub_xml"
     for ((i = 1; i < ${#form[@]}; i += 2)); do printf ' -F "%s"' "${form[$i]}"; done

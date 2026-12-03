@@ -27,9 +27,9 @@ If you plan to submit your data using these scripts, you would need to complete 
 
    Credentials: put each Webin account's username and password in a file in `~/.ena`, in the same format as templates/config.yaml (e.g. `~/.ena/CNAG.yaml`, `chmod 600`). Choose the account with `-p NAME` (default CNAG) or `-p path/to/config.yaml`; the same file can be given to submit_metadata.sh with `-c`. Run `ena_submit.sh -h` for all options.
 5. Run the get_umbrella_xml_ENA.py script found in this repository
-6. Submit the obtained umbrella.xml with ena_submit.sh, using the account that owns the umbrella (e.g. `-p CBP` or `-p ERGA`):
-   - ``get_submission_xmls/ena_submit.sh -p CBP --prod umbrella.xml`` creates a new umbrella (add `--release` to make it public right away instead of holding it for 2 months)
-   - ``get_submission_xmls/ena_submit.sh -p ERGA --prod --modify umbrella.xml`` adds children to an existing umbrella. For this, the umbrella.xml must identify the existing umbrella: get_umbrella_xml_ENA.py puts the date in the alias, so set the alias to the one the umbrella was created with, or add `accession="PRJEB..."` to its `<PROJECT>` element. List all the children (the existing ones and the new ones) with `-a`, since MODIFY replaces the umbrella record as a whole
+6. Submit the umbrella with ena_submit.sh, using the account that owns it (e.g. `-p CBP` or `-p ERGA`):
+   - New umbrella: ``get_submission_xmls/ena_submit.sh -p CBP --prod --release umbrella.xml`` (without `--release` it is held private for 2 months).
+   - Add children to an existing umbrella: ``get_submission_xmls/ena_submit.sh -p ERGA --prod --child PRJEB12345 umbrella_template.xml``. The template is the umbrella XML with the same alias, title and description as when the umbrella was registered (get_umbrella_xml_ENA.py puts the date in the alias, so keep the alias the umbrella was created with). Its RELATED_PROJECTS block is replaced by the children given with `--child`, and the XML is submitted with MODIFY. Only the new children are needed, not the ones already in the umbrella. Several can be added at once: `--child PRJEB1,PRJEB2` or `--child PRJEB1 --child PRJEB2`.
 
 **USAGE**
 
