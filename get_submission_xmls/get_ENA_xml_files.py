@@ -260,7 +260,7 @@ def get_exp_xml (center, alias, exp_title, study_alias, sample_ref, lib_name, li
     if add_lib:
         my_dict = add_lib.split(';')
         for dict in my_dict:
-            key = dict.split(':')
+            key = [k.strip() for k in dict.split(':', 1)]
             library = get_attributes (root["exp"],design, library, key[0], **{key[1]:""})
 
 
@@ -275,7 +275,7 @@ def get_exp_xml (center, alias, exp_title, study_alias, sample_ref, lib_name, li
         experiment=""
         my_dict = add_exp.split(';')
         for dict in my_dict:
-            key = dict.split(':')
+            key = [k.strip() for k in dict.split(':', 1)]
             experiment = get_attributes (root["exp"],attributes, experiment, 'EXPERIMENT_ATTRIBUTE')
             TAGS=""
             TAGS = get_attributes (root["exp"],experiment, TAGS, "TAG", **{key[0]:""})

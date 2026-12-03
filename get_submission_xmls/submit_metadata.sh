@@ -70,11 +70,13 @@ if [ -z "$IN" ] ; then
         exit 1
 elif [ -z "$CONFIG" ]; then
         echo 'Missing -c'
-        Help 
+        Help
         exit 1
-elif [ -z "$MODE" ]; then
+fi
+if [ -z "$MODE" ]; then
         MODE="validate"
-elif [ -z "$HIC_LIBRARY" ]; then
+fi
+if [ -z "$HIC_LIBRARY" ]; then
         HIC_LIBRARY="Omni-C"
 fi
 FIFS=$IFS
@@ -90,10 +92,14 @@ for i in "${!header[@]}"; do
     if [ "${header[$i]}" = 'library_strategy' ]; then
         strategy_i="$i"
     fi
-    if [ "${header[$i]}" = 'exp_attr' ]; then
-        exp_i="$i"
+    if [ "${header[$i]}" = 'lib_attr' ]; then
+        lib_i="$i"
     fi
 done
+if [ -z "$lib_i" ]; then
+        echo 'Missing lib_attr column in the input tsv (needed for the Hi-C library construction protocol)'
+        exit 1
+fi
 
 IFS=$'\n'
 declare -A biosamples
@@ -158,7 +164,7 @@ for line in `cat $IN`; do
         tmp[$biosample_i]=${vsample[${tmp[$strategy_i]}]}
     fi
     if [[ ${tmp[$strategy_i]} == "Hi-C" ]]; then
-        tmp[$exp_i]="LIBRARY_CONSTRUCTION_PROTOCOL: $HIC_LIBRARY"
+        tmp[$lib_i]="LIBRARY_CONSTRUCTION_PROTOCOL: $HIC_LIBRARY"
     fi
     printf "${tmp[*]}\n" >> $OXML
         # else
