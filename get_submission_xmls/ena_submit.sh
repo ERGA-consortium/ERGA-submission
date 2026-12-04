@@ -52,6 +52,11 @@
 #   # adds them if there are none, so any copy of the umbrella XML will do
 #   ena_submit.sh -p CBP --prod --child PRJEB111111,PRJEB222222 umbrella.xml
 #
+#   # Release, or change the hold date of, objects already submitted: give
+#   # their accessions instead of XML files (use the account that owns them)
+#   ena_submit.sh -p CBP --prod --release -a PRJEB333333
+#   ena_submit.sh --prod --hold 2027-06-30 -a PRJEB111111,PRJEB222222
+#
 #   # See exactly what would be sent, without sending
 #   ena_submit.sh --prod --hold-for 1y --dry-run nxParLilf1.study.xml
 #
@@ -69,6 +74,7 @@ PROD_URL="https://www.ebi.ac.uk/ena/submit/drop-box/submit/"
 usage() {
 cat <<EOF
 Usage: $PROG [-p PROFILE] [options] FILE.xml [FILE.xml ...]
+       $PROG [-p PROFILE] [--prod] --release|--hold DATE|--hold-for PERIOD -a ACC[,ACC...]
 
 Submits XML files to the ENA Webin drop-box. The type of each file (PROJECT,
 STUDY, SAMPLE, EXPERIMENT, RUN, ANALYSIS) is read from its root element, so
@@ -95,7 +101,18 @@ Release (default for ADD: keep private for 2 months, like ENA's default):
       --hold-for PERIOD    Keep private for a period from today, e.g. 3m,
                            6m, 1y, 90d, 2w, "6 months", "1 year".
                            ENA allows at most 2 years.
-  With --modify, no release or hold action is added unless you ask for one.
+  These apply to the objects in the files, and cannot be used with --modify:
+  ENA needs the accession to release or hold an object that already exists.
+  For that, use -a.
+
+Release or hold objects already submitted:
+  -a, --accession ACC[,ACC...]
+                           Send only a submission.xml that releases (with
+                           --release) or holds (with --hold/--hold-for) these
+                           accessions, e.g. PRJEB12345, ERS123, ERR123.
+                           Give no XML files. Repeat the option or separate
+                           accessions with commas. Use the account that owns
+                           the objects. ENA refuses to hold a released object.
 
 Umbrella children:
   -c, --child ACC[,ACC...] Add these child projects to an existing umbrella.
@@ -240,7 +257,7 @@ check_umbrella() {
 # ---- options ----------------------------------------------------------------
 profile=$DEFAULT_PROFILE; url=$TEST_URL; server=TEST; action=ADD
 release_mode=""; hold_date=""; submission_file=""; outdir="."; dry_run=0
-xml_files=(); children=()
+xml_files=(); children=(); targets=()
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -261,6 +278,9 @@ while [ $# -gt 0 ]; do
         -c|--child)      [ $# -ge 2 ] || die "$1 needs an accession"
                          for acc in $(printf '%s' "$2" | tr ',;' '  '); do children+=("$acc"); done
                          shift 2 ;;
+        -a|--accession)  [ $# -ge 2 ] || die "$1 needs an accession"
+                         for acc in $(printf '%s' "$2" | tr ',;' '  '); do targets+=("$acc"); done
+                         shift 2 ;;
         -s|--submission) [ $# -ge 2 ] || die "$1 needs a file"; submission_file=$2; shift 2 ;;
         -o|--outdir)     [ $# -ge 2 ] || die "$1 needs a directory"; outdir=$2; shift 2 ;;
         -n|--dry-run)    dry_run=1; shift ;;
@@ -271,7 +291,21 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-[ ${#xml_files[@]} -gt 0 ] || { usage >&2; die "no XML files given"; }
+if [ ${#targets[@]} -gt 0 ]; then
+    [ ${#xml_files[@]} -eq 0 ] || die "-a releases or holds objects already submitted; give no XML files with it"
+    [ -n "$release_mode" ] || die "-a needs --release, --hold or --hold-for"
+    [ "$action" = ADD ] || die "-a cannot be combined with --modify or --validate"
+    [ ${#children[@]} -eq 0 ] || die "-a cannot be combined with --child"
+    [ -z "$submission_file" ] || die "-a cannot be combined with your own submission.xml"
+    for acc in "${targets[@]}"; do
+        [[ $acc =~ ^[A-Z]{2,6}[0-9]+$ ]] || die "'$acc' does not look like an ENA accession (e.g. PRJEB12345, ERS123, ERR123)"
+    done
+else
+    [ ${#xml_files[@]} -gt 0 ] || { usage >&2; die "no XML files given"; }
+    if [ "$action" = MODIFY ] && [ -n "$release_mode" ]; then
+        die "--release/--hold/--hold-for cannot be combined with --modify (ENA needs the accession): submit the MODIFY without them, then release or hold with -a ACCESSION"
+    fi
+fi
 command -v curl >/dev/null || die "curl not found"
 
 # Hold date: in the future and at most 2 years away
@@ -284,7 +318,7 @@ fi
 
 # Sort the files by type; one file per type
 form=(); types=" "
-for f in "${xml_files[@]}"; do
+for f in ${xml_files[@]+"${xml_files[@]}"}; do
     [ -f "$f" ] || die "file not found: $f"
     t=$(xml_type "$f")
     if [ "$t" = SUBMISSION ]; then
@@ -295,7 +329,7 @@ for f in "${xml_files[@]}"; do
     types="$types$t "
     form+=(-F "$t=@$f")
 done
-[ ${#form[@]} -gt 0 ] || die "no PROJECT/STUDY/SAMPLE/EXPERIMENT/RUN/ANALYSIS file given"
+[ ${#form[@]} -gt 0 ] || [ ${#targets[@]} -gt 0 ] || die "no PROJECT/STUDY/SAMPLE/EXPERIMENT/RUN/ANALYSIS file given"
 
 mkdir -p "$outdir"
 stamp=$(date +%Y%m%d_%H%M%S)
@@ -371,19 +405,35 @@ else
         echo '<?xml version="1.0" encoding="UTF-8"?>'
         echo '<SUBMISSION>'
         echo '    <ACTIONS>'
-        echo "        <ACTION><$action/></ACTION>"
-        case $release_mode in
-            release) echo '        <ACTION><RELEASE/></ACTION>' ;;
-            hold)    echo "        <ACTION><HOLD HoldUntilDate=\"$hold_date\"/></ACTION>" ;;
-        esac
+        if [ ${#targets[@]} -gt 0 ]; then
+            for acc in "${targets[@]}"; do
+                case $release_mode in
+                    release) echo "        <ACTION><RELEASE target=\"$acc\"/></ACTION>" ;;
+                    hold)    echo "        <ACTION><HOLD target=\"$acc\" HoldUntilDate=\"$hold_date\"/></ACTION>" ;;
+                esac
+            done
+        else
+            echo "        <ACTION><$action/></ACTION>"
+            case $release_mode in
+                release) echo '        <ACTION><RELEASE/></ACTION>' ;;
+                hold)    echo "        <ACTION><HOLD HoldUntilDate=\"$hold_date\"/></ACTION>" ;;
+            esac
+        fi
         echo '    </ACTIONS>'
         echo '</SUBMISSION>'
     } > "$sub_xml"
-    case $release_mode in
-        release) sub_desc="$action, release immediately" ;;
-        hold)    sub_desc="$action, hold until $hold_date" ;;
-        *)       sub_desc="$action" ;;
-    esac
+    if [ ${#targets[@]} -gt 0 ]; then
+        case $release_mode in
+            release) sub_desc="release immediately: ${targets[*]}" ;;
+            hold)    sub_desc="hold until $hold_date: ${targets[*]}" ;;
+        esac
+    else
+        case $release_mode in
+            release) sub_desc="$action, release immediately" ;;
+            hold)    sub_desc="$action, hold until $hold_date" ;;
+            *)       sub_desc="$action" ;;
+        esac
+    fi
 fi
 
 cred=$(resolve_cred "$profile")
@@ -397,8 +447,10 @@ echo "Server:     $server ($url)"
 echo "Account:    $user ($cred)"
 echo "Submission: $sub_desc"
 [ -z "$umbrella_info" ] || echo "$umbrella_info"
-echo "Files:"
-for ((i = 1; i < ${#form[@]}; i += 2)); do echo "    ${form[$i]}"; done
+if [ ${#form[@]} -gt 0 ]; then
+    echo "Files:"
+    for ((i = 1; i < ${#form[@]}; i += 2)); do echo "    ${form[$i]}"; done
+fi
 
 if [ "$dry_run" = 1 ]; then
     echo
@@ -421,7 +473,7 @@ receipt="$outdir/receipt.$stamp.xml"
 pass_esc=$(printf '%s' "$pass" | sed 's/\\/\\\\/g; s/"/\\"/g')
 http=$(printf 'user = "%s:%s"\n' "$user" "$pass_esc" |
     curl -sS -K - -o "$receipt" -w '%{http_code}' \
-        -F "SUBMISSION=@$sub_xml" "${form[@]}" "$url") || die "curl failed (receipt, if any: $receipt)"
+        -F "SUBMISSION=@$sub_xml" ${form[@]+"${form[@]}"} "$url") || die "curl failed (receipt, if any: $receipt)"
 
 echo
 echo "HTTP $http; receipt saved to $receipt"
