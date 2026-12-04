@@ -29,11 +29,14 @@ If you plan to submit your data using these scripts, you would need to complete 
 
    By default the data is kept private for 2 months, as in ENA. Use `--release` to release it immediately, or `--hold YYYY-MM-DD` / `--hold-for 6m` (or `1y`, `90d`, etc.; at most 2 years) for another date. The receipt lists the new accessions, including the data and assembly project accessions needed for the umbrella in step 5.
 
+   To release something already submitted, or change its hold date, give its accessions instead of XML files: ``get_submission_xmls/ena_submit.sh --prod --release -a PRJEB12345`` or ``--hold-for 6m -a PRJEB12345,PRJEB67890``. Only a submission.xml with `<RELEASE target="..."/>` (or `<HOLD target=... HoldUntilDate=...>`) is sent; use the account that owns the objects. `--release`/`--hold` cannot be combined with `--modify`, because ENA needs the accession for that: submit the MODIFY first, then release with `-a`.
+
    Credentials: put each Webin account's username and password in a file in `~/.ena`, in the same format as templates/config.yaml (e.g. `~/.ena/CNAG.yaml`, `chmod 600`). Choose the account with `-p NAME` (default CNAG) or `-p path/to/config.yaml`; the same file can be given to submit_metadata.sh with `-c`. Run `ena_submit.sh -h` for all options.
 5. Run the get_umbrella_xml_ENA.py script found in this repository
 6. Submit the umbrella with ena_submit.sh, using the account that owns it (e.g. `-p CBP` or `-p ERGA`):
    - New umbrella: ``get_submission_xmls/ena_submit.sh -p CBP --prod --release umbrella.xml`` (without `--release` it is held private for 2 months).
    - Add children to an existing umbrella: give an umbrella XML with the alias the umbrella was registered with (get_umbrella_xml_ENA.py puts the date in the alias, so keep the original one), listing only the new children; existing children don't need to be repeated. Either send it as it is with ``get_submission_xmls/ena_submit.sh -p ERGA --prod --modify umbrella_update.xml``, or let `--child` fill in the children: ``get_submission_xmls/ena_submit.sh -p ERGA --prod --child PRJEB12345 umbrella.xml`` replaces the children in the XML (or adds them if it has none) and submits with MODIFY. Several can be added at once: `--child PRJEB1,PRJEB2` or `--child PRJEB1 --child PRJEB2`.
+   - Release a held umbrella: ``get_submission_xmls/ena_submit.sh -p CBP --prod --release -a PRJEB12345`` (the umbrella's own accession).
 
    Before sending, ena_submit.sh checks that every XML is well-formed, and that an umbrella XML has one project with an alias or accession, a title, and child accessions that look like PRJEB12345 (so leftover placeholders are caught).
 
