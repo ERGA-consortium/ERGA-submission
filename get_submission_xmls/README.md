@@ -8,7 +8,7 @@ The script ***submit_metadata.sh*** takes the metadata tabular file and parses i
 
 1. Create any necessary virtual samples (if you run the script with the "-m submit" option, it will take care of the submission of the virtual sample to BioSamples).
 2. Update the input metadata tabular file to refer to the virtual samples that were just created (when necessary) and to add the "Library construction protocol" to the HiC lines (default is Omni-C, please change it with -l option if necessary). The protocol is written to the `lib_attr` column as `LIBRARY_CONSTRUCTION_PROTOCOL: <protocol>`, so it ends up in the experiment's `LIBRARY_DESCRIPTOR`. The input table must therefore have a `lib_attr` column; leave it as `-` for HiC lines, since the script overwrites it.
-3. Run the get_ENA_xml_files.py script to produce the xml files. 
+3. Run the get_ENA_xml_files.py script to produce the xml files. Besides `tolid.study.xml` with all the studies, each study is also written to its own file named by its alias (e.g. `tolid_data.study.xml`, `tolid_genome_assembly.study.xml`), so the studies can be submitted separately with different release dates. 
 
 It takes as input a config file in yaml format with your ENA Webin credentials (see templates/config.yaml).
 
@@ -22,6 +22,10 @@ If you plan to submit your data using these scripts, you would need to complete 
 4. Submit the obtained xml files with the ena_submit.sh script found in this repository. It detects the type of each xml file, writes the submission.xml for you and saves the ENA receipt. It uses the ENA test server unless you add `--prod`, so try it there first:
    - ``get_submission_xmls/ena_submit.sh tolid.study.xml tolid.exp.xml tolid.runs.xml`` (test server, nothing is kept)
    - ``get_submission_xmls/ena_submit.sh --prod tolid.study.xml tolid.exp.xml tolid.runs.xml`` (real submission)
+
+   To release the reads now and keep the assembly project private, submit the studies separately (use either the per-study files or `tolid.study.xml`, not both):
+   - ``get_submission_xmls/ena_submit.sh --prod --release tolid_data.study.xml tolid.exp.xml tolid.runs.xml``
+   - ``get_submission_xmls/ena_submit.sh --prod tolid_genome_assembly.study.xml`` (held for 2 months by default)
 
    By default the data is kept private for 2 months, as in ENA. Use `--release` to release it immediately, or `--hold YYYY-MM-DD` / `--hold-for 6m` (or `1y`, `90d`, etc.; at most 2 years) for another date. The receipt lists the new accessions, including the data and assembly project accessions needed for the umbrella in step 5.
 

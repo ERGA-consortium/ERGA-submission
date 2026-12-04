@@ -617,4 +617,17 @@ if __name__ == "__main__":
         xml_str = root[i].toprettyxml(indent ="\t")
         save_path_file = args.out_prefix + "." + i + ".xml"
         with open(save_path_file, "w") as f:
-            f.write(xml_str) 
+            f.write(xml_str)
+
+    # Also write each study (project) to its own file, named by its alias, so
+    # that studies can be submitted separately with different release dates
+    # (e.g. release the data now, hold the assembly project).
+    if "study" in root:
+        for project in root["study"].getElementsByTagName('PROJECT'):
+            single = minidom.Document()
+            project_set = single.createElement('PROJECT_SET')
+            single.appendChild(project_set)
+            project_set.appendChild(single.importNode(project, True))
+            save_path_file = project.getAttribute('alias') + ".study.xml"
+            with open(save_path_file, "w") as f:
+                f.write(single.toprettyxml(indent ="\t"))
