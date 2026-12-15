@@ -40,7 +40,14 @@ Every experiment must point to the BioSample of the material that was actually s
 3. Register on the test server, then for real. Credentials are read as for ena_submit.sh (`-p NAME`, default CNAG). New accessions are appended to `biosamples/biosamples.<test|prod>.tsv`, so a rerun skips samples already registered.
    - ``get_submission_xmls/biosamples/derive_biosamples.py --submit -o biosamples --runs runs.tsv samples.tsv``
    - ``get_submission_xmls/biosamples/derive_biosamples.py --submit --prod -o biosamples --runs runs.tsv samples.tsv``
-4. Use `biosamples/runs.biosamples.tsv` as the input of submit_metadata.sh. It has no comma-separated sample lists, so submit_metadata.sh makes no virtual sample of its own. Give the Hi-C protocol with `-l` (e.g. `-l Arima`): the default, Omni-C, overwrites `lib_attr` on Hi-C lines.
+4. Use `biosamples/runs.biosamples.tsv` as the input of submit_metadata.sh. It has no comma-separated sample lists, so submit_metadata.sh makes no virtual sample of its own. Give the Hi-C protocol with `-l` (e.g. `-l "Arima High Coverage HiC"`, which is what CNAG LIMS calls "HiC"): the default, Omni-C, overwrites `lib_attr` on Hi-C lines.
+
+**Correcting samples already in ENA**
+
+`biosamples/fix_ena_samples.py` fetches samples registered in ENA (with the Webin login, so private ones too), corrects attributes, and writes one SAMPLE_SET XML of the samples that changed, to send with `ena_submit.sh --modify`. By default it copies latitude and longitude from each sample's parent: its `sample derived from` attribute, or the SAMEA... named after "derived from" in its description. `--from-parent TAG,...` copies other attributes; `--set TAG=VALUE` and `--drop TAG` set or remove attributes. It sends nothing and prints old -> new for every change. Accessions come from the command line, or from a Webin samples report with `-f report.csv --match REGEX` (matched on alias/title).
+
+- ``get_submission_xmls/biosamples/fix_ena_samples.py -f samples-report.csv --match 'CN19411|rTimLep1' -o samples.fix.xml``
+- ``get_submission_xmls/ena_submit.sh --modify samples.fix.xml`` (test server), then the same with `--prod`
 
 **Submit your project**
 
