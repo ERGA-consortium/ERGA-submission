@@ -44,7 +44,7 @@ def get_xml (project, center, species, tolid_pref, description, children):
 
   attr = OrderedDict()
   attr['NAME'] = tolid_pref
-  attr['TITLE'] = species
+  attr['TITLE'] = species + " genome sequencing and assembly"  # ENA needs >= 20 characters
   attr['DESCRIPTION'] = description
 
   for key in attr:
