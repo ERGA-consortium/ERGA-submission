@@ -8,7 +8,7 @@ The script ***submit_metadata.sh*** takes the metadata tabular file and parses i
 
 1. Create any necessary virtual samples (if you run the script with the "-m submit" option, it will take care of the submission of the virtual sample to BioSamples).
 2. Update the input metadata tabular file to refer to the virtual samples that were just created (when necessary) and to add the "Library construction protocol" to the HiC lines (default is Omni-C, please change it with -l option if necessary). The protocol is written to the `lib_attr` column as `LIBRARY_CONSTRUCTION_PROTOCOL: <protocol>`, so it ends up in the experiment's `LIBRARY_DESCRIPTOR`. The input table must therefore have a `lib_attr` column; leave it as `-` for HiC lines, since the script overwrites it.
-3. Run the get_ENA_xml_files.py script to produce the xml files. Besides `tolid.study.xml` with all the studies, each study is also written to its own file named by its alias (e.g. `tolid_data.study.xml`, `tolid_genome_assembly.study.xml`), so the studies can be submitted separately with different release dates. 
+3. Run the get_ENA_xml_files.py script to produce the xml files. For a phased assembly give `-H 2` (one study for hap1 and one for hap2, with the ToLID in their titles); if another institute made the assembly, `-C "Their centre name"` makes it the assembly studies' center_name, with the table's center as broker_name. Besides `tolid.study.xml` with all the studies, each study is also written to its own file named by its alias (e.g. `tolid_data.study.xml`, `tolid_genome_assembly.study.xml`), so the studies can be submitted separately with different release dates. 
 
 It takes as input a config file in yaml format with your ENA Webin credentials (see templates/config.yaml).
 
@@ -91,6 +91,8 @@ options:
 -a     Data project accession number, if already registered
 -p     Project name (eg. ERGA-BGE, CBP, EASI, ERGA-pilot, other). Default: ERGA-BGE
 -l     HiC library construction protocol. Default: Omni-C
+-H     Number of haplotype assemblies, one assembly study each (e.g. 2: hap1 and hap2). Default: the table's haplotypes column, else one assembly study
+-C     center_name for the assembly studies when another institute made the assembly (the table's center becomes broker_name)
 -h     Print this Help.
 ```
 
