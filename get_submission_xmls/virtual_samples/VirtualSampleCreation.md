@@ -1,3 +1,5 @@
+> **Note:** the scripted way to register pooled (virtual) samples, and the tissue/extract samples they are made of, is now `get_submission_xmls/biosamples/derive_biosamples.py`; see "Samples: tissue, extract and pooled BioSamples" in get_submission_xmls/README.md. It uses the BioSamples API, so the samples are public at once. The Webin spreadsheet route below still works, but samples registered that way stay private until read data refers to them.
+
 If the RNA/DNA has been pooled before sequencing, you need to create a
 virtual sample composed of all the different samples that were pooled.
 For this, you need to edit the [**Checklist_ENA-virtual_sample.tsv**](https://github.com/ERGA-consortium/ERGA-submission/blob/main/virtual_samples/Checklist_ENA-virtual_sample.tsv) file. The
