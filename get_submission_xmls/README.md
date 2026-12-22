@@ -8,10 +8,46 @@ The script ***submit_metadata.sh*** takes the metadata tabular file and parses i
 
 1. Create any necessary virtual samples (if you run the script with the "-m submit" option, it will take care of the submission of the virtual sample to BioSamples).
 2. Update the input metadata tabular file to refer to the virtual samples that were just created (when necessary) and to add the "Library construction protocol" to the HiC lines (default is Omni-C, please change it with -l option if necessary). The protocol is written to the `lib_attr` column as `LIBRARY_CONSTRUCTION_PROTOCOL: <protocol>`, so it ends up in the experiment's `LIBRARY_DESCRIPTOR`. The input table must therefore have a `lib_attr` column; leave it as `-` for HiC lines, since the script overwrites it.
-3. Run the get_ENA_xml_files.py script to produce the xml files. Besides `tolid.study.xml` with all the studies, each study is also written to its own file named by its alias (e.g. `tolid_data.study.xml`, `tolid_genome_assembly.study.xml`), so the studies can be submitted separately with different release dates. 
+3. Run the get_ENA_xml_files.py script to produce the xml files. For a phased assembly give `-H 2` (one study for hap1 and one for hap2, with the ToLID in their titles); if another institute made the assembly, `-C "Their centre name"` makes it the assembly studies' center_name, with the table's center as broker_name. Besides `tolid.study.xml` with all the studies, each study is also written to its own file named by its alias (e.g. `tolid_data.study.xml`, `tolid_genome_assembly.study.xml`), so the studies can be submitted separately with different release dates. 
 
 It takes as input a config file in yaml format with your ENA Webin credentials (see templates/config.yaml).
 
+
+**Samples: tissue, extract and pooled BioSamples**
+
+Every experiment must point to the BioSample of the material that was actually sequenced. Often only a specimen-level BioSample exists (the whole organism, from the sample collector). Then register one sample per tissue or extract, derived from the specimen, and a pooled ("virtual") sample for any library made from several of them. `biosamples/derive_biosamples.py` does this through the EMBL-EBI BioSamples API. Samples registered this way are public as soon as they are submitted; samples registered through ENA Webin stay private until read data refers to them.
+
+1. Write a table with one row per sample (tab-separated; `-` = empty):
+
+   | alias | accession | derived_from | composed_of | organism_part | libraries | title | description | comment |
+   |---|---|---|---|---|---|---|---|---|
+   | rScePer1_spleen_DNA | - | SAMEA117984661 | - | SPLEEN | 0551AK,0004AK | - | - | DNA for ONT + WGS |
+   | rScePer1_heart_HiC | - | SAMEA117984661 | - | HEART | BA5556 | - | - | |
+   | CN19411.3 | SAMEA122924854 | - | - | MUSCLE | 7929AK | - | - | already registered |
+   | rXxx1_brain_RNA | - | SAMEA... | - | BRAIN | - | - | - | pool member |
+   | rXxx1_liver_RNA | - | SAMEA... | - | LIVER | - | - | - | pool member |
+   | rXxx1_RNA_pool | - | - | rXxx1_brain_RNA,rXxx1_liver_RNA | - | 1234AK | - | - | pooled library |
+
+   - `derived_from`: a derived sample. Its collection metadata is copied from the parent, and it gets `sample derived from` and a "derived from" relationship.
+   - `composed_of`: a pool. It takes accessions, or aliases of rows above it. A pooled library goes on the pool row only.
+   - `accession`: a sample that already exists. Nothing is created for it, but it fills the runs table and can be a pool member.
+   - `libraries`: the library names (as in the runs table) whose runs belong to the sample.
+   - Any other column (e.g. `sex`, `lifestage`) overrides the value copied from the parent. `title` and `description` get defaults, and `comment` is ignored.
+
+   At CNAG, `lims_biosample_table.py` in [cnag-aat/scripts](https://github.com/cnag-aat/scripts) drafts this table from the LIMS. Review the draft before submitting.
+2. Check it. This builds the JSON from the parents and validates it, and needs no login. With `--runs`, it also writes `<runs>.biosamples.tsv`: your runs table with `biosample_accession` filled in, with not-yet-registered samples shown as `<alias>`.
+   - ``get_submission_xmls/biosamples/derive_biosamples.py -o biosamples --runs runs.tsv samples.tsv``
+3. Register on the test server, then for real. Credentials are read as for ena_submit.sh (`-p NAME`, default CNAG). New accessions are appended to `biosamples/biosamples.<test|prod>.tsv`, so a rerun skips samples already registered.
+   - ``get_submission_xmls/biosamples/derive_biosamples.py --submit -o biosamples --runs runs.tsv samples.tsv``
+   - ``get_submission_xmls/biosamples/derive_biosamples.py --submit --prod -o biosamples --runs runs.tsv samples.tsv``
+4. Use `biosamples/runs.biosamples.tsv` as the input of submit_metadata.sh. It has no comma-separated sample lists, so submit_metadata.sh makes no virtual sample of its own. Give the Hi-C protocol with `-l` (e.g. `-l "Arima High Coverage HiC"`, which is what CNAG LIMS calls "HiC"): the default, Omni-C, overwrites `lib_attr` on Hi-C lines.
+
+**Correcting samples already in ENA**
+
+`biosamples/fix_ena_samples.py` fetches samples registered in ENA (with the Webin login, so private ones too), corrects attributes, and writes one SAMPLE_SET XML of the samples that changed, to send with `ena_submit.sh --modify`. By default it copies latitude and longitude from each sample's parent: its `sample derived from` attribute, or the SAMEA... named after "derived from" in its description. `--from-parent TAG,...` copies other attributes; `--set TAG=VALUE` and `--drop TAG` set or remove attributes. It sends nothing and prints old -> new for every change. Accessions come from the command line, or from a Webin samples report with `-f report.csv --match REGEX` (matched on alias/title).
+
+- ``get_submission_xmls/biosamples/fix_ena_samples.py -f samples-report.csv --match 'CN19411|rTimLep1' -o samples.fix.xml``
+- ``get_submission_xmls/ena_submit.sh --modify samples.fix.xml`` (test server), then the same with `--prod`
 
 **Submit your project**
 
@@ -55,6 +91,8 @@ options:
 -a     Data project accession number, if already registered
 -p     Project name (eg. ERGA-BGE, CBP, EASI, ERGA-pilot, other). Default: ERGA-BGE
 -l     HiC library construction protocol. Default: Omni-C
+-H     Number of haplotype assemblies, one assembly study each (e.g. 2: hap1 and hap2). Default: the table's haplotypes column, else one assembly study
+-C     center_name for the assembly studies when another institute made the assembly (the table's center becomes broker_name)
 -h     Print this Help.
 ```
 

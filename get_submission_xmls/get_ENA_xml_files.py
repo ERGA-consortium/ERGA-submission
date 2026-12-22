@@ -157,13 +157,20 @@ def get_studies (project, center, cname, tolid, species, sample_coordinator, stu
         )  
 
     if 'all' in args.xml or "study" in args.xml:    
-        get_study_xml(project, center, alias, study_name, study_title, description, study_type, locus_tag)
+        broker = None
+        if args.assembly_center and "assembly" in study_type:
+            # the assembly was made elsewhere: that centre is the centre, the submitter the broker
+            broker = center
+            center = args.assembly_center
+        get_study_xml(project, center, alias, study_name, study_title, description, study_type, locus_tag, broker)
 
-def get_study_xml(project, center, alias, study_name, study_title, description, study_type, locus_tag):   
+def get_study_xml(project, center, alias, study_name, study_title, description, study_type, locus_tag, broker=None):
 
     projects = ""
     elements = {}
     elements['center_name'] = center
+    if broker:
+        elements['broker_name'] = broker
     elements['alias'] = alias
     projects = get_attributes (root["study"], study_xml, projects, 'PROJECT', **elements)
 
@@ -318,6 +325,12 @@ if __name__ == "__main__":
     parser.add_argument("-o", "--out_prefix", required=True, help="prefix to add to output files")   
     parser.add_argument("-a", "--accession", required=False, help="project accession number, if already existing")
     parser.add_argument("-s", "--study_sub", default= 'all', nargs = "+", choices=['all', 'data', 'assembly'], help="specify which studies you need to create")
+    parser.add_argument("--haplotypes", type=int, default=None,
+                        help="number of haplotype assemblies, one assembly study each (e.g. 2 for hap1 and hap2); "
+                             "0 = one (primary) assembly study. Overrides the 'haplotypes' column")
+    parser.add_argument("--assembly-center", default=None,
+                        help="center_name for the assembly studies when another institute made the assembly; "
+                             "the table's center then becomes the broker_name")
   
     args = parser.parse_args()
 
@@ -452,8 +465,10 @@ if __name__ == "__main__":
           alternate_annot =  in_file["alt_annotation"][i] 
         
         haps = 0
-        if "haplotypes" in in_file:
-            haps = in_file["haplotypes"][i]       
+        if args.haplotypes is not None:
+            haps = args.haplotypes
+        elif "haplotypes" in in_file and not pd.isna(in_file["haplotypes"][i]) and str(in_file["haplotypes"][i]).strip() not in ("", "-"):
+            haps = int(in_file["haplotypes"][i])
 
         study_type = {}
         #if read_type == "ONT" or read_type == "Hifi":
@@ -614,9 +629,9 @@ if __name__ == "__main__":
                 r += 1
   
     for i in root:
-        xml_str = root[i].toprettyxml(indent ="\t")
+        xml_str = root[i].toprettyxml(indent ="\t", encoding="UTF-8")
         save_path_file = args.out_prefix + "." + i + ".xml"
-        with open(save_path_file, "w") as f:
+        with open(save_path_file, "wb") as f:
             f.write(xml_str)
 
     # Also write each study (project) to its own file, named by its alias, so
@@ -629,5 +644,5 @@ if __name__ == "__main__":
             single.appendChild(project_set)
             project_set.appendChild(single.importNode(project, True))
             save_path_file = project.getAttribute('alias') + ".study.xml"
-            with open(save_path_file, "w") as f:
-                f.write(single.toprettyxml(indent ="\t"))
+            with open(save_path_file, "wb") as f:
+                f.write(single.toprettyxml(indent ="\t", encoding="UTF-8"))

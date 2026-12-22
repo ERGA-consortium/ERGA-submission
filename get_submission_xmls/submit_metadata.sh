@@ -7,7 +7,7 @@ Help()
    # Display Help
    echo "This script processes a tsv file with the metadata for submission to the ENA, registers a RNA-seq virtual sample if necessary and produces xml files to submit your data."
    echo
-   echo "Syntax: submit_metadata.sh [-t arg|c arg|m arg|p arg|l arg|s arg|x arg|h]"
+   echo "Syntax: submit_metadata.sh [-t arg|c arg|m arg|p arg|l arg|s arg|x arg|H arg|C arg|h]"
    echo "options:"
    echo "-t     Input tsv file."
    echo "-c     Config yaml file with your ENA WEBIN username and password."
@@ -17,12 +17,14 @@ Help()
    echo "-x     Xml files that you want to create (eg. all, study, experiment, runs). Default: all"
    echo "-p     Project name (eg. ERGA-BGE, CBP, EASI, ERGA-pilot, other). Default: ERGA-BGE"
    echo "-l     HiC library construction protocol. Default: Omni-C"
+   echo "-H     Number of haplotype assemblies, one assembly study each (e.g. 2: hap1 and hap2). Default: the table's haplotypes column, else one assembly study"
+   echo "-C     center_name for the assembly studies when another institute made the assembly (the table's center becomes broker_name)"
    echo "-h     Print this Help."
    echo
 }
 
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
-OPTS=":t:c:m:a:p:s:x:l:h"
+OPTS=":t:c:m:a:p:s:x:l:H:C:h"
 while getopts ${OPTS} option; do
    case $option in
       t)
@@ -48,6 +50,12 @@ while getopts ${OPTS} option; do
          ;;
       l) 
          HIC_LIBRARY=$OPTARG
+         ;;
+      H)
+         HAPLOTYPES=$OPTARG
+         ;;
+      C)
+         ASSEMBLY_CENTER=$OPTARG
          ;;
       \?)
           echo "Invalid option: -$OPTARG" >&2
@@ -184,6 +192,13 @@ if [ -n "$ACCESSION" ]; then
     if [ -z "$XML" ]; then
         XML="experiment runs"
     fi
+fi
+
+if [ -n "$HAPLOTYPES" ]; then
+    CMD="$CMD --haplotypes $(printf %q "$HAPLOTYPES")"
+fi
+if [ -n "$ASSEMBLY_CENTER" ]; then
+    CMD="$CMD --assembly-center $(printf %q "$ASSEMBLY_CENTER")"
 fi
 
 if [ -z "$STUDY_SUB" ]; then
