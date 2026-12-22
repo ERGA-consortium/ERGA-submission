@@ -52,6 +52,12 @@
 #   # adds them if there are none, so any copy of the umbrella XML will do
 #   ena_submit.sh -p CBP --prod --child PRJEB111111,PRJEB222222 umbrella.xml
 #
+#   # or give the umbrella's accession and its XML is fetched from ENA
+#   ena_submit.sh -p CBP --prod --child PRJEB111111 PRJEB999999
+#
+#   # Add a publication (PubMed ID) to an existing umbrella, by accession
+#   ena_submit.sh --prod --pubmed 43154102 PRJEB77820
+#
 #   # Release, or change the hold date of, objects already submitted: give
 #   # their accessions instead of XML files (use the account that owns them)
 #   ena_submit.sh -p CBP --prod --release -a PRJEB333333
@@ -70,11 +76,13 @@ DEFAULT_PROFILE="${ENA_PROFILE:-CNAG}"
 DEFAULT_HOLD="2m"   # hold period for ADD when no --release/--hold/--hold-for
 TEST_URL="https://wwwdev.ebi.ac.uk/ena/submit/drop-box/submit/"
 PROD_URL="https://www.ebi.ac.uk/ena/submit/drop-box/submit/"
+FETCH_URL="https://www.ebi.ac.uk/ena/submit/drop-box/projects/"
 
 usage() {
 cat <<EOF
 Usage: $PROG [-p PROFILE] [options] FILE.xml [FILE.xml ...]
        $PROG [-p PROFILE] [--prod] --release|--hold DATE|--hold-for PERIOD -a ACC[,ACC...]
+       $PROG [-p PROFILE] [--prod] [--child ACC[,ACC...]] [--pubmed PMID[,PMID...]] PRJEBxxxxx|FILE.xml
 
 Submits XML files to the ENA Webin drop-box. The type of each file (PROJECT,
 STUDY, SAMPLE, EXPERIMENT, RUN, ANALYSIS) is read from its root element, so
@@ -116,17 +124,36 @@ Release or hold objects already submitted:
 
 Umbrella children:
   -c, --child ACC[,ACC...] Add these child projects to an existing umbrella.
-                           Give one umbrella XML (with the alias the umbrella
-                           was registered with); its children are replaced by
+                           Give the umbrella's accession, or one umbrella XML
+                           (with the alias it was registered with); its children are replaced by
                            these, or added if it has none, and it is submitted
                            with MODIFY. Repeat the option or separate
                            accessions with commas. Only the new children are
                            needed. Without --child, an umbrella XML can also
                            be sent as it is with --modify.
+                           MODIFY replaces the project's links, so an XML file
+                           without its PUBMED links removes them; giving the
+                           accession keeps them.
+
+Publications:
+      --pubmed PMID[,PMID...]
+                           Add these PubMed IDs to an existing project, as
+                           PUBMED links in PROJECT_LINKS, and submit it with
+                           MODIFY. Give the project's accession, or one
+                           project XML. Links already in the XML are kept, and
+                           PubMed IDs already there are skipped. Repeat the
+                           option or separate IDs with commas. Can be combined
+                           with --child.
+
+With --child or --pubmed, a project accession (e.g. PRJEB12345) can be given
+instead of an XML file: its XML, as registered, is fetched from the production
+server (also when submitting to the test server) with the account's login, so
+use the account that owns the project. Private projects work too.
 
 Checks: every XML must be well-formed (xmllint, or python3). An umbrella XML
 must have one <PROJECT> with an alias or accession, a <TITLE>, and child
-accessions that look like PRJEB12345; with --modify it needs at least one.
+accessions that look like PRJEB12345; with --modify it needs at least one
+(except with --pubmed).
 
 Other:
   -s, --submission FILE    Use this submission.xml instead of writing one
@@ -248,16 +275,50 @@ check_umbrella() {
     if [ "$(grep -o '<CHILD_PROJECT' "$f" | wc -l | tr -d ' ')" != "$nchild" ]; then
         die "$f: every <CHILD_PROJECT> needs an accession attribute"
     fi
-    if [ "$action" = MODIFY ] && [ "$nchild" = 0 ]; then
+    if [ "$action" = MODIFY ] && [ "$nchild" = 0 ] && [ ${#pubmed[@]} -eq 0 ]; then
         die "$f: modifying an umbrella without any <CHILD_PROJECT> (use --child to add children)"
     fi
     echo "Umbrella:   $(grep -Eo '<PROJECT[^>]*(alias|accession)="[^"]*"' "$f" | head -1 | grep -Eo '(alias|accession)="[^"]*"' | tail -1), $nchild child project(s): $(grep -o '<CHILD_PROJECT[^>]*accession="[^"]*"' "$f" | sed 's/.*accession="//; s/"$//' | tr '\n' ' ')"
 }
 
+# fetch_project ACC FILE: the project XML as registered (needs $user, $pass)
+fetch_project() {
+    local http
+    http=$(curl_auth -o "$2" -w '%{http_code}' "$FETCH_URL$1") || die "could not fetch $1 from ENA"
+    [ "$http" = 200 ] && grep -q "<PROJECT[^>]*accession=\"$1\"" "$2" && return
+    rm -f "$2"
+    die "could not fetch $1 from ENA (HTTP $http); is it a project owned by $user? Choose the account with -p"
+}
+
+# add_pubmed IN OUT: copy the project XML, adding the PubMed IDs in new_pubmed
+# to its PROJECT_LINKS, or a new PROJECT_LINKS where the schema puts it (before
+# PROJECT_ATTRIBUTES / </PROJECT>)
+add_pubmed() {
+    local id links=""
+    for id in ${new_pubmed[@]+"${new_pubmed[@]}"}; do
+        links="$links            <PROJECT_LINK>\n                <XREF_LINK>\n                    <DB>PUBMED</DB>\n                    <ID>$id</ID>\n                </XREF_LINK>\n            </PROJECT_LINK>\n"
+    done
+    awk -v links="$links" '
+        function insert(i, text,    before) {
+            before = substr($0, 1, i - 1)
+            if (before ~ /[^[:space:]]/) { print before; before = "" }
+            printf "%s", text
+            $0 = before substr($0, i)
+            done = 1
+        }
+        !done && links != "" {
+            if (i = index($0, "</PROJECT_LINKS>")) insert(i, links)
+            else if ((i = index($0, "<PROJECT_ATTRIBUTES")) || (i = index($0, "</PROJECT>")))
+                { if (!open) insert(i, "        <PROJECT_LINKS>\n" links "        </PROJECT_LINKS>\n") }
+            if (/<PROJECT_LINKS[ >]/) open = 1
+        }
+        { print }' "$1" > "$2"
+}
+
 # ---- options ----------------------------------------------------------------
 profile=$DEFAULT_PROFILE; url=$TEST_URL; server=TEST; action=ADD
 release_mode=""; hold_date=""; submission_file=""; outdir="."; dry_run=0
-xml_files=(); children=(); targets=()
+xml_files=(); children=(); targets=(); pubmed=()
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -278,6 +339,13 @@ while [ $# -gt 0 ]; do
         -c|--child)      [ $# -ge 2 ] || die "$1 needs an accession"
                          for acc in $(printf '%s' "$2" | tr ',;' '  '); do children+=("$acc"); done
                          shift 2 ;;
+        --pubmed|--pmid) [ $# -ge 2 ] || die "$1 needs a PubMed ID"
+                         for id in $(printf '%s' "$2" | tr ',;' '  '); do
+                             [[ $id =~ ^[1-9][0-9]{0,8}$ ]] || die "'$id' does not look like a PubMed ID (digits only, e.g. 43154102)"
+                             case " ${pubmed[*]-} " in *" $id "*) ;; *) pubmed+=("$id") ;; esac
+                         done
+                         [ ${#pubmed[@]} -gt 0 ] || die "$1 needs a PubMed ID"
+                         shift 2 ;;
         -a|--accession)  [ $# -ge 2 ] || die "$1 needs an accession"
                          for acc in $(printf '%s' "$2" | tr ',;' '  '); do targets+=("$acc"); done
                          shift 2 ;;
@@ -296,6 +364,7 @@ if [ ${#targets[@]} -gt 0 ]; then
     [ -n "$release_mode" ] || die "-a needs --release, --hold or --hold-for"
     [ "$action" = ADD ] || die "-a cannot be combined with --modify or --validate"
     [ ${#children[@]} -eq 0 ] || die "-a cannot be combined with --child"
+    [ ${#pubmed[@]} -eq 0 ] || die "-a cannot be combined with --pubmed"
     [ -z "$submission_file" ] || die "-a cannot be combined with your own submission.xml"
     for acc in "${targets[@]}"; do
         [[ $acc =~ ^[A-Z]{2,6}[0-9]+$ ]] || die "'$acc' does not look like an ENA accession (e.g. PRJEB12345, ERS123, ERR123)"
@@ -316,6 +385,44 @@ if [ "$release_mode" = hold ]; then
     [[ $hold_date > $max ]] && die "hold date $hold_date is more than 2 years away (ENA maximum: $max)"
 fi
 
+cred=$(resolve_cred "$profile")
+perms=$(ls -l "$cred" | cut -c5-10)
+[ "$perms" = "------" ] || warn "$cred can be read by other users; run: chmod 600 $cred"
+user=$(cred_value username "$cred")
+pass=$(cred_value password "$cred")
+[ -n "$user" ] && [ -n "$pass" ] || die "$cred needs 'username:' and 'password:' lines"
+
+# curl with the Webin login. The password goes to curl as a config on stdin
+# (-K -), not on the command line
+curl_auth() {
+    local pass_esc
+    pass_esc=$(printf '%s' "$pass" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    printf 'user = "%s:%s"\n' "$user" "$pass_esc" | curl -sS -K - "$@"
+}
+
+mkdir -p "$outdir"
+stamp=$(date +%Y%m%d_%H%M%S)
+
+if [ ${#pubmed[@]} -gt 0 ]; then
+    [ -z "$release_mode" ] || die "--release/--hold/--hold-for cannot be used with --pubmed"
+    [ -z "$submission_file" ] || die "--pubmed cannot be combined with your own submission.xml"
+fi
+
+# A project accession instead of an XML file: fetch its XML from ENA
+if [ ${#xml_files[@]} -gt 0 ]; then
+    for f in "${xml_files[@]}"; do
+        [[ $f =~ ^PRJ[EDN][A-Z][0-9]+$ ]] && [ ! -e "$f" ] || continue
+        [ $((${#children[@]} + ${#pubmed[@]})) -gt 0 ] || die "$f: a project accession instead of an XML file needs --child or --pubmed (to release or hold it, use -a)"
+        [ ${#xml_files[@]} -eq 1 ] || die "give one project accession and no other files"
+        case " ${children[*]-} " in *" $f "*) die "$f cannot be its own child" ;; esac
+        [ "$action" != VALIDATE ] || die "--validate only works for new objects, not for $f, which is already registered; try the change on the test server instead (no --prod)"
+        fetched="$outdir/$f.fetched.$stamp.xml"
+        fetch_project "$f" "$fetched"
+        echo "Fetched:    $f -> $fetched"
+        xml_files=("$fetched")
+    done
+fi
+
 # Sort the files by type; one file per type
 form=(); types=" "
 for f in ${xml_files[@]+"${xml_files[@]}"}; do
@@ -330,9 +437,6 @@ for f in ${xml_files[@]+"${xml_files[@]}"}; do
     form+=(-F "$t=@$f")
 done
 [ ${#form[@]} -gt 0 ] || [ ${#targets[@]} -gt 0 ] || die "no PROJECT/STUDY/SAMPLE/EXPERIMENT/RUN/ANALYSIS file given"
-
-mkdir -p "$outdir"
-stamp=$(date +%Y%m%d_%H%M%S)
 
 # Umbrella children: copy the given umbrella XML with its children replaced (or added)
 umbrella_xml=""
@@ -376,6 +480,37 @@ if [ ${#children[@]} -gt 0 ]; then
         !done && (/<PROJECT_LINKS[ >]/ || /<PROJECT_ATTRIBUTES[ >]/ || /<\/PROJECT>/) { printf "%s", block; done = 1 }
         { print }' "$template" > "$umbrella_xml"
     form=(-F "PROJECT=@$umbrella_xml")
+fi
+
+# Publications: copy the project XML with the new PubMed IDs added to its links
+if [ ${#pubmed[@]} -gt 0 ]; then
+    [ ${#form[@]} -eq 2 ] && [ "$types" = " PROJECT " ] || die "--pubmed needs exactly one project accession or project XML, and no other files"
+    [ -z "$submission_file" ] || die "--pubmed cannot be combined with your own submission.xml"
+    [ "$action" = VALIDATE ] || action=MODIFY
+    template=${form[1]#PROJECT=@}
+    [ "$(grep -o '<PROJECT[ >]' "$template" | wc -l | tr -d ' ')" = 1 ] || die "$template must contain exactly one <PROJECT>"
+    flat=$(tr -d ' \t\r\n' < "$template" | tr 'a-z' 'A-Z')
+    new_pubmed=()
+    for id in "${pubmed[@]}"; do
+        case $flat in
+            *"<DB>PUBMED</DB><ID>$id</ID>"*) echo "PubMed:     $id is already in the project, skipped" ;;
+            *) new_pubmed+=("$id") ;;
+        esac
+    done
+    if [ ${#new_pubmed[@]} -eq 0 ] && [ ${#children[@]} -eq 0 ]; then
+        echo "Nothing to add; nothing sent."
+        exit 0
+    fi
+    if [ ${#new_pubmed[@]} -gt 0 ]; then
+        umbrella_xml="$outdir/project.add_pubmed_${new_pubmed[0]}.$stamp.xml"
+        add_pubmed "$template" "$umbrella_xml"
+        flat=$(tr -d ' \t\r\n' < "$umbrella_xml")
+        for id in "${new_pubmed[@]}"; do
+            case $flat in *"<DB>PUBMED</DB><ID>$id</ID>"*) ;; *) die "could not add PubMed ID $id to $template" ;; esac
+        done
+        echo "PubMed:     adding ${new_pubmed[*]}"
+        form=(-F "PROJECT=@$umbrella_xml")
+    fi
 fi
 
 # Check every file that will be sent
@@ -436,13 +571,6 @@ else
     fi
 fi
 
-cred=$(resolve_cred "$profile")
-perms=$(ls -l "$cred" | cut -c5-10)
-[ "$perms" = "------" ] || warn "$cred can be read by other users; run: chmod 600 $cred"
-user=$(cred_value username "$cred")
-pass=$(cred_value password "$cred")
-[ -n "$user" ] && [ -n "$pass" ] || die "$cred needs 'username:' and 'password:' lines"
-
 echo "Server:     $server ($url)"
 echo "Account:    $user ($cred)"
 echo "Submission: $sub_desc"
@@ -469,10 +597,7 @@ if [ "$dry_run" = 1 ]; then
 fi
 
 receipt="$outdir/receipt.$stamp.xml"
-# Password goes to curl as a config on stdin (-K -), not on the command line
-pass_esc=$(printf '%s' "$pass" | sed 's/\\/\\\\/g; s/"/\\"/g')
-http=$(printf 'user = "%s:%s"\n' "$user" "$pass_esc" |
-    curl -sS -K - -o "$receipt" -w '%{http_code}' \
+http=$(curl_auth -o "$receipt" -w '%{http_code}' \
         -F "SUBMISSION=@$sub_xml" ${form[@]+"${form[@]}"} "$url") || die "curl failed (receipt, if any: $receipt)"
 
 echo
