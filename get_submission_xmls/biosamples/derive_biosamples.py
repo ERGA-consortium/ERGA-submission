@@ -12,9 +12,10 @@ Each row of the input table describes one new sample:
 
 The collection metadata (organism, collector, place, date, sex, tolid,
 checklist ...) is copied from the parent (or, for a pool, the attributes that
-all components share), so only what differs has to be given. The new sample
+all components share), so only what differs has to be given. A derived sample
 gets the attribute `sample derived from` and a BioSamples "derived from"
-relationship to its parent(s); a pool also gets `composed of`.
+relationship to its parent. A pool gets the attribute `composed of`, listing
+its components, and no "derived from".
 
 Samples registered here are public as soon as they are submitted (unless
 --hold is given), unlike samples registered through ENA Webin, which stay
@@ -458,24 +459,26 @@ def main():
         new = json.loads(body)
         acc = new["accession"]
         local[alias]["accession"] = acc
-        # the relationship needs the new accession as its source, so it is
-        # added with an update of the sample just created
-        new["relationships"] = [{"source": acc, "type": "derived from", "target": t}
-                                for t in parents]
-        st, body = http("PUT", "%s/samples/%s" % (server["biosamples"], acc), new,
-                        token=sub_token)
-        rel_ok = st in (200, 201)
-        if not rel_ok:
-            failures += 1
-            print("  registered as %s, but adding the 'derived from' relationship failed "
-                  "(HTTP %s): %s" % (acc, st, body[:800]))
+        # A derived sample is linked to its parent. The relationship needs the
+        # new accession as its source, so it is added with an update of the
+        # sample just created. A pool only has its `composed of` attribute.
+        rel = "-"
+        if clean(row.get("derived_from")):
+            new["relationships"] = [{"source": acc, "type": "derived from", "target": t}
+                                    for t in parents]
+            st, body = http("PUT", "%s/samples/%s" % (server["biosamples"], acc), new,
+                            token=sub_token)
+            rel = "yes" if st in (200, 201) else "NO"
+            if rel == "NO":
+                failures += 1
+                print("  registered as %s, but adding the 'derived from' relationship failed "
+                      "(HTTP %s): %s" % (acc, st, body[:800]))
         print("  registered: %s" % acc)
         new_file = not os.path.exists(acc_file)
         with open(acc_file, "a") as fh:
             if new_file:
                 fh.write("alias\taccession\tparents\torganism_part\trelationship_added\n")
-            fh.write("%s\t%s\t%s\t%s\t%s\n" % (alias, acc, ",".join(parents), part,
-                                               "yes" if rel_ok else "NO"))
+            fh.write("%s\t%s\t%s\t%s\t%s\n" % (alias, acc, ",".join(parents), part, rel))
         with open(path, "w") as fh:
             json.dump(new, fh, indent=1, ensure_ascii=False)
 
