@@ -29,7 +29,7 @@ Every experiment must point to the BioSample of the material that was actually s
    | rXxx1_RNA_pool | - | - | rXxx1_brain_RNA,rXxx1_liver_RNA | - | 1234AK | - | - | pooled library |
 
    - `derived_from`: a derived sample. Its collection metadata is copied from the parent, and it gets `sample derived from` and a "derived from" relationship.
-   - `composed_of`: a pool. It takes accessions, or aliases of rows above it. A pooled library goes on the pool row only.
+   - `composed_of`: a pool. It takes accessions, or aliases of rows above it, and they are listed in the pool's `composed of` attribute (a pool gets no "derived from"). A pooled library goes on the pool row only.
    - `accession`: a sample that already exists. Nothing is created for it, but it fills the runs table and can be a pool member.
    - `libraries`: the library names (as in the runs table) whose runs belong to the sample.
    - Any other column (e.g. `sex`, `lifestage`) overrides the value copied from the parent. `title` and `description` get defaults, and `comment` is ignored.
