@@ -401,7 +401,8 @@ curl_auth() {
 }
 
 mkdir -p "$outdir"
-stamp=$(date +%Y%m%d_%H%M%S)
+# the process id keeps two submissions in the same second from overwriting each other's receipt
+stamp=$(date +%Y%m%d_%H%M%S)_$$
 
 if [ ${#pubmed[@]} -gt 0 ]; then
     [ -z "$release_mode" ] || die "--release/--hold/--hold-for cannot be used with --pubmed"
